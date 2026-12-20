@@ -520,7 +520,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
       document.body.removeChild(temp);
     }
     setCopiedAll(true);
-    showToast('success', 'Copied successfully!');
+    showToast('success', 'Copied all successfully!');
     setTimeout(() => setCopiedAll(false), 1800);
   }, []);
 
@@ -591,6 +591,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       const list = getShortcutsList();
       const saveSc = list.find(s => s.id === 'save')?.currentKey || 'Ctrl + S';
+      const copyAllSc = list.find(s => s.id === 'copyAll')?.currentKey || 'Ctrl + D';
       const boldSc = list.find(s => s.id === 'bold')?.currentKey || 'Ctrl + B';
       const chatSc = list.find(s => s.id === 'chat')?.currentKey || 'Ctrl + /';
       const cmdSc = list.find(s => s.id === 'command')?.currentKey || 'Ctrl + K';
@@ -607,6 +608,9 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
             showToast('error', 'Save failed — check your connection');
           }
         });
+      } else if (isShortcutMatch(e, copyAllSc)) {
+        e.preventDefault();
+        handleCopyAll();
       } else if (isShortcutMatch(e, boldSc)) {
         if (activeTab === 'notepad' && textareaRef.current && document.activeElement === textareaRef.current) {
           e.preventDefault();
@@ -636,7 +640,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [activeTab, content, saveImmediately, startCall]);
+  }, [activeTab, content, saveImmediately, handleCopyAll, startCall]);
 
   // Unlock password encrypted pad
   const handleUnlockPad = async (e: React.FormEvent) => {
@@ -1219,7 +1223,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                           ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
                           : 'bg-white/5 border-[#262626] text-[#D7E2EA] hover:bg-white/10 hover:text-white'
                       }`}
-                      title="Copy all notepad text"
+                      title="Copy all notepad text (Ctrl+D)"
                     >
                       {copiedAll ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-purple-400" />}
                       <span className="hidden sm:inline">{copiedAll ? 'Copied' : 'Copy All'}</span>
@@ -1253,7 +1257,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                         e.stopPropagation();
                         handleCopyAll();
                       }}
-                      title="Copy all text"
+                      title="Copy all text (Ctrl+D)"
                       aria-label="Copy all notepad text"
                       className={`sticky top-0 float-right ml-2 mb-2 z-10 p-1.5 rounded-lg border backdrop-blur-md transition cursor-pointer ${
                         copiedAll

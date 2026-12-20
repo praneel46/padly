@@ -10,6 +10,7 @@ export interface ShortcutDefinition {
 
 export const DEFAULT_SHORTCUTS: Omit<ShortcutDefinition, 'currentKey'>[] = [
   { id: 'save', label: 'Save Pad content immediately', category: 'Editor', defaultKey: 'Ctrl + S' },
+  { id: 'copyAll', label: 'Copy entire notepad content to clipboard', category: 'Editor', defaultKey: 'Ctrl + D' },
   { id: 'bold', label: 'Format selected text with Bold', category: 'Editor', defaultKey: 'Ctrl + B' },
   { id: 'preview', label: 'Toggle Markdown Preview', category: 'Editor', defaultKey: 'Ctrl + P' },
   { id: 'chat', label: 'Toggle Synchronized Chat panel', category: 'Navigation', defaultKey: 'Ctrl + /' },
