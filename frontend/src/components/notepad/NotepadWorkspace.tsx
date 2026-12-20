@@ -7,7 +7,7 @@ import {
   Clock, Flame, Check, AlertCircle, Users, Copy, Archive,
   X, Bold, Italic, Strikethrough, Heading1, Heading2,
   List, CheckSquare, Code, Quote, Loader2, MoreVertical,
-  HelpCircle, Keyboard
+  HelpCircle, Keyboard, ArrowRightCircle
 } from 'lucide-react';
 import { ShareModal } from './ShareModal';
 import { LockModal } from './LockModal';
@@ -18,6 +18,7 @@ import { ConverterStudio } from './ConverterStudio';
 import { PeerChatAndCall } from './PeerChatAndCall';
 import { MeetRoomModal } from './MeetRoomModal';
 import { FilePreviewModal } from './FilePreviewModal';
+import { JumpToPadModal, recordRecentPadCode } from './JumpToPadModal';
 import { encryptText, decryptText, generateSalt } from '../../lib/crypto';
 import { PadFile } from './FilesPanel';
 import { getApiUrl, getWsUrl } from '../../lib/api';
@@ -210,6 +211,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
   const [showMoreMenu, setShowMoreMenu] = useState<boolean>(false);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [showJumpModal, setShowJumpModal] = useState<boolean>(false);
 
   // Files & Media State
   const [files, setFiles] = useState<PadFile[]>([]);
@@ -315,6 +317,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
   useEffect(() => {
     document.title = `Padly — #${code}`;
+    recordRecentPadCode(code);
   }, [code]);
 
   useEffect(() => {
@@ -636,6 +639,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         setShowMoreMenu(false);
         setShowCommandPalette(false);
         setShowShortcutsModal(false);
+        setShowJumpModal(false);
         setSelectedFileForPreview(null);
       }
     };
@@ -804,6 +808,16 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
             <Copy className="w-3 h-3 opacity-60 hover:opacity-100" />
           </div>
 
+          {/* JUMP TO PAD BUTTON */}
+          <button
+            onClick={() => setShowJumpModal(true)}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/5 hover:bg-purple-600/25 border border-[#262626] hover:border-purple-500/40 text-[#D7E2EA] hover:text-purple-200 text-xs font-medium transition cursor-pointer"
+            title="Jump to another pad code"
+          >
+            <ArrowRightCircle className="w-3.5 h-3.5 text-purple-400" />
+            <span className="hidden sm:inline">Jump</span>
+          </button>
+
           {/* SAVE STATUS DOT (Problem 4 Indicator) */}
           <div className="hidden sm:flex items-center gap-2 text-xs pl-1">
             {saveStatus === 'saved' ? (
@@ -893,6 +907,17 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
             {showMoreMenu && (
               <div className="absolute right-0 mt-2 w-52 bg-[#141220] border border-purple-500/30 rounded-2xl shadow-2xl p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowJumpModal(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs hover:bg-white/10 text-left transition cursor-pointer"
+                >
+                  <ArrowRightCircle className="w-4 h-4 text-purple-400" />
+                  <span>Jump to Pad</span>
+                </button>
+
                 <button
                   onClick={() => {
                     setShowMoreMenu(false);
@@ -1677,6 +1702,18 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         onShare={() => setShowShareModal(true)}
         onTogglePreview={() => setIsMarkdownPreviewActive(prev => !prev)}
         onNavigateCode={onNavigateCode}
+        onOpenJump={() => setShowJumpModal(true)}
+      />
+
+      {/* Jump to Pad Modal */}
+      <JumpToPadModal
+        isOpen={showJumpModal}
+        currentCode={code}
+        onClose={() => setShowJumpModal(false)}
+        onJump={(target) => {
+          onNavigateCode(target);
+          showToast('info', `Switched to #${target}`);
+        }}
       />
 
       {/* Shortcuts Help Modal */}

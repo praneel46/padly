@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Search, Video, Phone, MessageSquare, FileText, Image,
-  Music, Repeat, Lock, History, Settings, Share2, Eye, X
+  Music, Repeat, Lock, History, Settings, Share2, Eye, Hash
 } from 'lucide-react';
 import { useCall } from '../../context/CallContext';
 
@@ -16,6 +16,7 @@ interface CommandPaletteProps {
   onShare: () => void;
   onTogglePreview: () => void;
   onNavigateCode: (code: string) => void;
+  onOpenJump?: () => void;
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
@@ -29,33 +30,38 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onShare,
   onTogglePreview,
   onNavigateCode,
+  onOpenJump,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const { startCall } = useCall();
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (isOpen) {
-          onClose();
-        } else {
-          setQuery('');
-          setSelectedIndex(0);
-          // Handled by parent or trigger
-        }
-      } else if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    if (isOpen) {
+      setQuery('');
+      setSelectedIndex(0);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const cleanCode = query.trim().toLowerCase().replace(/^#+/, '').replace(/^\/+|\/+$/g, '').replace(/\s+/g, '-');
+
   const commands = [
+    ...(cleanCode
+      ? [
+          {
+            id: `jump-direct-${cleanCode}`,
+            title: `Jump to pad #${cleanCode}`,
+            category: 'Jump',
+            icon: Hash,
+            action: () => onNavigateCode(cleanCode),
+          },
+        ]
+      : []),
+    ...(onOpenJump
+      ? [{ id: 'jump-modal', title: 'Jump to Another Pad...', category: 'Jump', icon: Hash, action: onOpenJump }]
+      : []),
     { id: 'video-call', title: 'Start Video Meet', category: 'Calls', icon: Video, action: () => startCall('video') },
     { id: 'voice-call', title: 'Start Voice Call', category: 'Calls', icon: Phone, action: () => startCall('audio') },
     { id: 'chat', title: 'Toggle Synchronized Chat', category: 'Chat', icon: MessageSquare, action: onToggleChat },
@@ -72,6 +78,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   ];
 
   const filteredCommands = commands.filter(c =>
+    c.id.startsWith('jump-direct-') ||
     c.title.toLowerCase().includes(query.toLowerCase()) ||
     c.category.toLowerCase().includes(query.toLowerCase())
   );
@@ -82,12 +89,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center pt-20 px-4 animate-in fade-in duration-150">
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center pt-20 px-4"
+      onClick={onClose}
+    >
       <div
         className="w-full max-w-lg bg-[#141220] border border-purple-500/30 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}
       >
-        {/* Search Input Bar */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#262626]">
           <Search className="w-4 h-4 text-purple-400 shrink-0" />
           <input
@@ -98,7 +107,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="Type a command or search action..."
+            onKeyDown={e => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setSelectedIndex(i => Math.min(filteredCommands.length - 1, i + 1));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setSelectedIndex(i => Math.max(0, i - 1));
+              } else if (e.key === 'Enter' && filteredCommands[selectedIndex]) {
+                e.preventDefault();
+                handleSelect(filteredCommands[selectedIndex].action);
+              }
+            }}
+            placeholder="Type a command or pad code (e.g. 1212)..."
             className="w-full bg-transparent text-sm text-[#D7E2EA] placeholder-white/30 outline-none"
           />
           <kbd className="text-[10px] bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-white/50">
@@ -106,7 +127,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           </kbd>
         </div>
 
-        {/* Command List */}
         <div className="max-h-80 overflow-y-auto p-2 divide-y divide-white/5">
           {filteredCommands.length === 0 ? (
             <div className="py-8 text-center text-xs text-white/40">
