@@ -39,14 +39,32 @@ const upload = multer({
 });
 
 // Configure CORS for local & production (Vercel / Render)
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map(s => s.trim())
-  : '*';
+// NOTE: Browsers forbid `Access-Control-Allow-Origin: *` combined with `credentials: true`.
+// Reflecting the request Origin avoids that fatal error even when CORS_ORIGIN="*" is set in Render!
+const rawCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
+const allowedOriginsList = rawCorsOrigin
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+const allowAllOrigins =
+  !rawCorsOrigin || rawCorsOrigin === '*' || allowedOriginsList.includes('*');
 
-app.use(cors({
-  origin: allowedOrigins === '*' ? true : allowedOrigins,
-  credentials: allowedOrigins !== '*',
-}));
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Always allow non-browser requests (curl, health checks) or wildcard configs by reflecting origin
+    if (!origin || allowAllOrigins || allowedOriginsList.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Client-Id'],
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -619,10 +637,12 @@ app.post('/api/pages/*/files', upload.array('files', 10), (req, res) => {
     addedRecords.push(publicRecord);
   }
 
-  // Broadcast to peers
+  // Broadcast to peers (include senderId so uploader doesn't get a duplicate toast)
+  const uploaderId = (req.headers['x-client-id'] as string) || (req.body && req.body.clientId) || '';
   broadcastToRoom(normalizeCode(rawCode), {
     type: 'file_uploaded',
-    files: addedRecords
+    files: addedRecords,
+    senderId: uploaderId
   });
 
   res.json({ success: true, files: addedRecords });

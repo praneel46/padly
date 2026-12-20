@@ -255,6 +255,9 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
   const loadPage = useCallback(async () => {
     try {
       const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}`));
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = await res.json();
 
       if (data.exists) {
@@ -277,6 +280,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         setIsEncrypted(false);
         setNeedsUnlock(false);
       }
+      setSaveStatus('saved');
     } catch (e) {
       console.error('Failed to load page:', e);
       setSaveStatus('offline');
@@ -372,6 +376,14 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           if (typeof msg.presence === 'number') {
             setPresenceCount(Math.max(1, msg.presence));
           }
+          // Refresh files on reconnect, and retry page load only if offline
+          loadFiles();
+          setSaveStatus(prev => {
+            if (prev === 'offline') {
+              loadPage();
+            }
+            return prev;
+          });
         } else if (msg.type === 'presence') {
           setPresenceCount(Math.max(1, msg.count || 1));
         } else if (msg.type === 'file_uploaded') {
@@ -622,8 +634,8 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         setSelectedFileForPreview(null);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [activeTab, content, saveImmediately, startCall]);
 
   // Unlock password encrypted pad
@@ -689,11 +701,13 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
     for (let i = 0; i < uploadedFiles.length; i++) {
       formData.append('files', uploadedFiles[i]);
     }
+    formData.append('clientId', clientIdRef.current);
 
     try {
       showToast('info', `Uploading ${uploadedFiles.length} file(s)...`);
       const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files`), {
         method: 'POST',
+        headers: { 'X-Client-Id': clientIdRef.current },
         body: formData,
       });
       if (!res.ok) {
@@ -701,7 +715,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         throw new Error(errData.error || `HTTP ${res.status}`);
       }
       await loadFiles();
-      showToast('success', 'Files uploaded successfully!');
+      showToast('success', 'Uploaded successfully!');
     } catch (e: any) {
       console.error('File upload failed:', e);
       showToast('error', `Upload failed: ${e?.message || 'Server error'}`);
