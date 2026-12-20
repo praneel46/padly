@@ -263,10 +263,19 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({
         )}
       </div>
 
-      {/* Lightbox / Preview Modal */}
+      {/* Large Preview Modal */}
       {selectedFileForPreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="bg-[#141414] border border-[#262626] rounded-3xl p-5 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-2 sm:p-5 bg-black/85 backdrop-blur-md"
+          onClick={() => {
+            setSelectedFileForPreview(null);
+            setOcrResult(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#121118] border border-purple-500/30 rounded-2xl sm:rounded-3xl p-4 sm:p-5 w-[96vw] max-w-6xl h-[92vh] flex flex-col shadow-2xl relative"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[#262626] mb-3">
               <div className="flex items-center gap-2 truncate">
                 {getFileIcon(selectedFileForPreview.mime_type)}
@@ -303,7 +312,7 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({
                 <iframe
                   src={getApiUrl(selectedFileForPreview.url)}
                   title="PDF Preview"
-                  className="w-full h-[50vh] rounded-xl border border-[#262626]"
+                  className="w-full h-full rounded-xl border border-[#262626] bg-white"
                 />
               ) : (
                 <div className="flex flex-col items-center gap-3 text-center p-6">

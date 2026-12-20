@@ -17,6 +17,7 @@ import { AIAssistantModal } from './AIAssistantModal';
 import { ConverterStudio } from './ConverterStudio';
 import { PeerChatAndCall } from './PeerChatAndCall';
 import { MeetRoomModal } from './MeetRoomModal';
+import { FilePreviewModal } from './FilePreviewModal';
 import { encryptText, decryptText, generateSalt } from '../../lib/crypto';
 import { PadFile } from './FilesPanel';
 import { getApiUrl, getWsUrl } from '../../lib/api';
@@ -1364,20 +1365,27 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => setSelectedFileForPreview(file)}
+                            className="p-2 text-[#8a919e] hover:text-purple-300 rounded-lg hover:bg-purple-500/15 transition cursor-pointer"
+                            title="Preview"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
                           <a
                             href={getApiUrl(file.url)}
                             target="_blank"
                             rel="noreferrer"
                             download={file.filename}
-                            className="p-2 text-[#646973] hover:text-white rounded-lg hover:bg-white/10"
+                            className="p-2 text-[#8a919e] hover:text-white rounded-lg hover:bg-white/10 transition"
                             title="Download"
                           >
                             <Download className="w-4 h-4" />
                           </a>
                           <button
                             onClick={() => handleDeleteFile(file.id)}
-                            className="p-2 text-[#646973] hover:text-rose-400 rounded-lg hover:bg-white/10 cursor-pointer"
+                            className="p-2 text-[#8a919e] hover:text-rose-400 rounded-lg hover:bg-rose-500/15 transition cursor-pointer"
                             title="Delete"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1434,16 +1442,27 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                           alt={photo.filename}
                           className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition p-3 flex flex-col justify-end">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent sm:opacity-0 sm:group-hover:opacity-100 transition p-3 flex flex-col justify-end">
                           <p className="text-xs text-white truncate font-medium">{photo.filename}</p>
-                          <div className="flex items-center gap-2 mt-1">
+                          <div className="flex items-center gap-1.5 mt-1.5">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedFileForPreview(photo);
+                              }}
+                              className="p-1.5 rounded-lg bg-black/70 hover:bg-purple-600/80 text-white/90 hover:text-white transition cursor-pointer"
+                              title="Preview"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
                             <a
                               href={getApiUrl(photo.url)}
                               target="_blank"
                               rel="noreferrer"
                               download={photo.filename}
                               onClick={(e) => e.stopPropagation()}
-                              className="p-1 rounded bg-black/60 text-white/80 hover:text-white"
+                              className="p-1.5 rounded-lg bg-black/70 hover:bg-white/25 text-white/90 hover:text-white transition"
+                              title="Download"
                             >
                               <Download className="w-3.5 h-3.5" />
                             </a>
@@ -1452,7 +1471,8 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                                 e.stopPropagation();
                                 handleDeleteFile(photo.id);
                               }}
-                              className="p-1 rounded bg-black/60 text-rose-400 hover:text-rose-300"
+                              className="p-1.5 rounded-lg bg-black/70 hover:bg-rose-600/80 text-rose-300 hover:text-white transition cursor-pointer"
+                              title="Delete"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1539,19 +1559,28 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => setSelectedFileForPreview(audio)}
+                              className="p-2 text-[#8a919e] hover:text-blue-300 rounded-lg hover:bg-blue-500/15 transition cursor-pointer"
+                              title="Preview"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
                             <a
                               href={getApiUrl(audio.url)}
                               target="_blank"
                               rel="noreferrer"
                               download={audio.filename}
-                              className="p-2 text-[#646973] hover:text-white rounded-lg hover:bg-white/10"
+                              className="p-2 text-[#8a919e] hover:text-white rounded-lg hover:bg-white/10 transition"
+                              title="Download"
                             >
                               <Download className="w-4 h-4" />
                             </a>
                             <button
                               onClick={() => handleDeleteFile(audio.id)}
-                              className="p-2 text-[#646973] hover:text-rose-400 rounded-lg hover:bg-white/10 cursor-pointer"
+                              className="p-2 text-[#8a919e] hover:text-rose-400 rounded-lg hover:bg-rose-500/15 transition cursor-pointer"
+                              title="Delete"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1571,10 +1600,16 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                 onSaveToPad={async (file: File) => {
                   const formData = new FormData();
                   formData.append('files', file);
-                  await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files`), {
+                  formData.append('clientId', clientIdRef.current);
+                  const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files`), {
                     method: 'POST',
+                    headers: { 'X-Client-Id': clientIdRef.current },
                     body: formData,
                   });
+                  if (!res.ok) {
+                    showToast('error', 'Failed to save converted file');
+                    return;
+                  }
                   await loadFiles();
                   showToast('success', 'Converted file saved to pad');
                 }}
@@ -1729,48 +1764,12 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         onApplyText={(newText) => handleContentChange(newText)}
       />
 
-      {/* Lightbox / Preview Modal */}
-      {selectedFileForPreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="bg-[#141414] border border-[#262626] rounded-3xl p-5 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl relative">
-            <div className="flex items-center justify-between pb-3 border-b border-[#262626] mb-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-sm font-semibold text-white truncate">
-                  {selectedFileForPreview.filename}
-                </h4>
-              </div>
-            </div>
-              <button
-                onClick={() => setSelectedFileForPreview(null)}
-                className="text-[#646973] hover:text-white p-1 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-auto flex items-center justify-center p-2 bg-[#0C0C0C] rounded-2xl min-h-[260px]">
-              {selectedFileForPreview.mime_type.startsWith('image/') ? (
-                <img
-                  src={getApiUrl(selectedFileForPreview.url)}
-                  alt={selectedFileForPreview.filename}
-                  className="max-h-[50vh] max-w-full object-contain rounded-xl"
-                />
-              ) : selectedFileForPreview.mime_type.includes('pdf') ? (
-                <iframe
-                  src={getApiUrl(selectedFileForPreview.url)}
-                  title="PDF Preview"
-                  className="w-full h-[50vh] rounded-xl border border-[#262626]"
-                />
-              ) : (
-                <div className="text-xs text-[#646973]">
-                  Preview not available. Download to view.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Large File / PDF / Image / Audio / Text Preview Modal */}
+      <FilePreviewModal
+        file={selectedFileForPreview}
+        onClose={() => setSelectedFileForPreview(null)}
+        onDelete={handleDeleteFile}
+      />
     </div>
   );
 };
