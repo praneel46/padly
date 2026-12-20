@@ -119,3 +119,12 @@ html, body, #root {
   animation-timing-function: linear;
   animation-fill-mode: forwards;
 }
+
+/* Hide scrollbars cleanly on mobile horizontal strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

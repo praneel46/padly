@@ -770,16 +770,16 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0C0C0C] text-[#D7E2EA] font-sans select-text">
+    <div className="flex flex-col h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#0C0C0C] text-[#D7E2EA] font-sans select-text">
       {/* ============================================================ */}
-      {/* 1. TOP HEADER BAR: Grouped Clean Actions */}
+      {/* 1. TOP HEADER BAR: Clean Responsive Actions */}
       {/* ============================================================ */}
-      <header className="h-14 bg-[#141414] border-b border-[#262626] px-4 sm:px-6 flex items-center justify-between z-30 flex-shrink-0 select-none">
-        {/* Left: Back Arrow, Brand Logo, Code Chip, Save Status */}
-        <div className="flex items-center gap-2 sm:gap-3">
+      <header className="h-14 bg-[#141414] border-b border-[#262626] px-2.5 sm:px-6 flex items-center justify-between gap-1.5 z-30 flex-shrink-0 select-none">
+        {/* Left: Back Arrow, Brand Dot/Logo, Code Chip, Jump, Save Status */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             onClick={onNavigateHome}
-            className="p-2 rounded-xl text-[#646973] hover:text-white hover:bg-white/10 transition cursor-pointer"
+            className="p-1.5 sm:p-2 rounded-xl text-[#646973] hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0"
             title="Return to Home"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -787,7 +787,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
           <div
             onClick={onNavigateHome}
-            className="flex items-center gap-2 cursor-pointer font-bold tracking-tight text-white hover:opacity-90 transition mr-1"
+            className="hidden sm:flex items-center gap-2 cursor-pointer font-bold tracking-tight text-white hover:opacity-90 transition mr-0.5 shrink-0"
           >
             <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shadow-[0_0_8px_#a855f7]" />
             <span className="text-sm uppercase tracking-wider font-extrabold hidden md:inline">
@@ -801,46 +801,46 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
               navigator.clipboard.writeText(window.location.href).catch(() => {});
               showToast('success', 'Copied successfully!');
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-950/40 border border-purple-500/30 text-purple-300 font-mono text-xs font-semibold cursor-pointer hover:bg-purple-900/50 transition"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl bg-purple-950/40 border border-purple-500/30 text-purple-300 font-mono text-[11px] sm:text-xs font-semibold cursor-pointer hover:bg-purple-900/50 transition max-w-[100px] sm:max-w-[180px] min-w-0"
             title="Click to copy pad share URL"
           >
-            <span>#{code}</span>
-            <Copy className="w-3 h-3 opacity-60 hover:opacity-100" />
+            <span className="truncate">#{code}</span>
+            <Copy className="w-3 h-3 opacity-60 hover:opacity-100 shrink-0" />
           </div>
 
           {/* JUMP TO PAD BUTTON */}
           <button
             onClick={() => setShowJumpModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/5 hover:bg-purple-600/25 border border-[#262626] hover:border-purple-500/40 text-[#D7E2EA] hover:text-purple-200 text-xs font-medium transition cursor-pointer"
+            className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-white/5 hover:bg-purple-600/25 border border-[#262626] hover:border-purple-500/40 text-[#D7E2EA] hover:text-purple-200 text-xs font-medium transition cursor-pointer shrink-0"
             title="Jump to another pad code"
           >
             <ArrowRightCircle className="w-3.5 h-3.5 text-purple-400" />
             <span className="hidden sm:inline">Jump</span>
           </button>
 
-          {/* SAVE STATUS DOT (Problem 4 Indicator) */}
-          <div className="hidden sm:flex items-center gap-2 text-xs pl-1">
+          {/* SAVE STATUS DOT (dot on mobile, dot+label on desktop) */}
+          <div className="flex items-center gap-1.5 text-xs pl-0.5 shrink-0" title={saveStatus === 'saved' ? 'Saved' : saveStatus === 'saving' ? 'Saving...' : 'Offline'}>
             {saveStatus === 'saved' ? (
               <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.6)]" />
-                <span>Saved</span>
+                <span className="hidden sm:inline">Saved</span>
               </span>
             ) : saveStatus === 'saving' ? (
               <span className="flex items-center gap-1.5 text-purple-400 font-medium">
                 <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse shadow-[0_0_6px_rgba(192,132,252,0.8)]" />
-                <span>Saving...</span>
+                <span className="hidden sm:inline">Saving...</span>
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-rose-400 font-medium">
                 <span className="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.8)]" />
-                <span>Offline</span>
+                <span className="hidden sm:inline">Offline</span>
               </span>
             )}
           </div>
         </div>
 
-        {/* Right: Primary Visible Actions + More Menu */}
-        <div className="flex items-center gap-2">
+        {/* Right: Primary Visible Actions + More Menu + Online Count */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* CALL IN PROGRESS RESTORE PILL (When call active & chat closed) */}
           {callState !== 'idle' && !showChatPanel && (
             <button
@@ -848,18 +848,19 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                 setShowChatPanel(true);
                 setViewMode('docked');
               }}
-              className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-semibold hover:bg-emerald-900/80 transition animate-pulse cursor-pointer shadow-md"
+              className="flex items-center gap-1.5 px-2 sm:px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[11px] sm:text-xs font-semibold hover:bg-emerald-900/80 transition animate-pulse cursor-pointer shadow-md"
               title="Call is active. Click to restore call controls"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>In Call ({formatDuration(callDuration)})</span>
+              <span className="hidden sm:inline">In Call ({formatDuration(callDuration)})</span>
+              <span className="sm:hidden">{formatDuration(callDuration)}</span>
             </button>
           )}
 
           {/* CHAT TOGGLE */}
           <button
             onClick={() => setShowChatPanel(!showChatPanel)}
-            className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium uppercase tracking-wider transition cursor-pointer ${
+            className={`relative flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full text-xs font-medium uppercase tracking-wider transition cursor-pointer ${
               showChatPanel
                 ? 'bg-purple-600 text-white shadow-sm'
                 : 'bg-white/5 border border-[#262626] text-[#D7E2EA] hover:bg-white/10'
@@ -869,7 +870,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
             <MessageSquare className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Chat</span>
             {!showChatPanel && unreadChatCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg animate-bounce">
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center shadow-lg animate-bounce">
                 {unreadChatCount > 9 ? '9+' : unreadChatCount}
               </span>
             )}
@@ -878,35 +879,46 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           {/* MEET QUICK START */}
           <button
             onClick={() => startCall('video')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-semibold uppercase tracking-wider transition shadow-[0_0_15px_rgba(118,33,176,0.4)] cursor-pointer"
+            className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-semibold uppercase tracking-wider transition shadow-[0_0_15px_rgba(118,33,176,0.4)] cursor-pointer"
             title="Start Video/Voice Meet (Persistent floating call)"
           >
             <Video className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Meet</span>
           </button>
 
-          {/* AI ASSIST */}
+          {/* AI ASSIST (desktop header; mobile accesses via More menu so nothing overflows!) */}
           <button
             onClick={() => setShowAIModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-900/30 border border-purple-500/40 text-purple-300 hover:text-white text-xs font-medium uppercase tracking-wider transition hover:bg-purple-800/40 cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-900/30 border border-purple-500/40 text-purple-300 hover:text-white text-xs font-medium uppercase tracking-wider transition hover:bg-purple-800/40 cursor-pointer"
             title="AI Writing & Coding Assistant"
           >
             <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-            <span className="hidden sm:inline">AI Assist</span>
+            <span>AI Assist</span>
           </button>
 
-          {/* MORE MENU DROPDOWN (Collapsing Lock, Share, History, Settings) */}
+          {/* MORE MENU DROPDOWN */}
           <div className="relative" ref={moreMenuRef}>
             <button
               onClick={() => setShowMoreMenu(!showMoreMenu)}
-              className="p-2 rounded-full hover:bg-white/10 text-[#646973] hover:text-[#D7E2EA] transition cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-full hover:bg-white/10 text-[#8a919e] hover:text-[#D7E2EA] transition cursor-pointer"
               title="More Actions"
             >
               <MoreVertical className="w-4 h-4" />
             </button>
 
             {showMoreMenu && (
-              <div className="absolute right-0 mt-2 w-52 bg-[#141220] border border-purple-500/30 rounded-2xl shadow-2xl p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="absolute right-0 mt-2 w-52 bg-[#141220] border border-purple-500/30 rounded-2xl shadow-2xl p-1.5 z-50">
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowAIModal(true);
+                  }}
+                  className="sm:hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs hover:bg-white/10 text-left transition cursor-pointer text-purple-200"
+                >
+                  <Sparkles className="w-4 h-4 text-purple-400" />
+                  <span>AI Assist</span>
+                </button>
+
                 <button
                   onClick={() => {
                     setShowMoreMenu(false);
@@ -998,12 +1010,12 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
           {/* Realtime Active Viewers */}
           <div
-            className="flex items-center gap-1.5 bg-[#0C0C0C] border border-[#262626] px-2.5 py-1 rounded-full text-xs text-[#D7E2EA] ml-1"
+            className="flex items-center gap-1 sm:gap-1.5 bg-[#0C0C0C] border border-[#262626] px-2 sm:px-2.5 py-1 rounded-full text-[11px] sm:text-xs text-[#D7E2EA]"
             title={`${presenceCount} live participant(s)`}
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <Users className="w-3.5 h-3.5 text-[#646973]" />
-            <span className="font-mono text-xs">{presenceCount}</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <Users className="w-3.5 h-3.5 text-[#646973] hidden sm:inline" />
+            <span className="font-mono">{presenceCount}</span>
           </div>
         </div>
       </header>
@@ -1014,36 +1026,38 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
       <AudioCallBar />
 
       {/* ============================================================ */}
-      {/* 3. THE 5 MAIN PRIMARY TABS (Animated & Clear file badges) */}
+      {/* 3. THE 5 MAIN PRIMARY TABS (Single-line scrollable on mobile!) */}
       {/* ============================================================ */}
-      <div className="w-full bg-[#111111] border-b border-[#262626] px-4 sm:px-8 py-2.5 flex items-center justify-between z-10 flex-shrink-0">
-        <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto">
+      <div className="w-full bg-[#111111] border-b border-[#262626] px-2.5 sm:px-8 py-2 z-10 flex-shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
           {/* Tab 1: Notepad */}
           <button
             onClick={() => setActiveTab('notepad')}
-            className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'notepad'
                 ? 'bg-purple-600/25 border-2 border-purple-500 text-white shadow-[0_0_15px_rgba(118,33,176,0.3)]'
                 : 'bg-[#181818] border border-[#262626] text-[#646973] hover:text-[#D7E2EA]'
             }`}
           >
-            <FileText className={`w-4 h-4 ${activeTab === 'notepad' ? 'text-purple-400' : ''}`} />
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Notepad</span>
+            <FileText className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'notepad' ? 'text-purple-400' : ''}`} />
+            <span className="text-[11px] sm:text-sm font-bold uppercase tracking-wider sm:hidden">Notes</span>
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider hidden sm:inline">Notepad</span>
           </button>
 
           {/* Tab 2: PDFs & Files */}
           <button
             onClick={() => setActiveTab('files')}
-            className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'files'
                 ? 'bg-purple-600/25 border-2 border-purple-500 text-white shadow-[0_0_15px_rgba(118,33,176,0.3)]'
                 : 'bg-[#181818] border border-[#262626] text-[#646973] hover:text-[#D7E2EA]'
             }`}
           >
-            <File className={`w-4 h-4 ${activeTab === 'files' ? 'text-purple-400' : ''}`} />
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">PDFs & Files</span>
+            <File className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'files' ? 'text-purple-400' : ''}`} />
+            <span className="text-[11px] sm:text-sm font-bold uppercase tracking-wider sm:hidden">Files</span>
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider hidden sm:inline">PDFs & Files</span>
             {docFiles.length > 0 && (
-              <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-purple-900/60 text-purple-200 font-mono">
+              <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 leading-none rounded-full bg-purple-900/60 text-purple-200 font-mono">
                 {docFiles.length}
               </span>
             )}
@@ -1052,16 +1066,16 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           {/* Tab 3: Photos */}
           <button
             onClick={() => setActiveTab('photos')}
-            className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'photos'
                 ? 'bg-purple-600/25 border-2 border-purple-500 text-white shadow-[0_0_15px_rgba(118,33,176,0.3)]'
                 : 'bg-[#181818] border border-[#262626] text-[#646973] hover:text-[#D7E2EA]'
             }`}
           >
-            <ImageIcon className={`w-4 h-4 ${activeTab === 'photos' ? 'text-pink-400' : ''}`} />
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Photos</span>
+            <ImageIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'photos' ? 'text-pink-400' : ''}`} />
+            <span className="text-[11px] sm:text-sm font-bold uppercase tracking-wider">Photos</span>
             {photoFiles.length > 0 && (
-              <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-pink-900/60 text-pink-200 font-mono">
+              <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 leading-none rounded-full bg-pink-900/60 text-pink-200 font-mono">
                 {photoFiles.length}
               </span>
             )}
@@ -1070,16 +1084,16 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           {/* Tab 4: Audio */}
           <button
             onClick={() => setActiveTab('audio')}
-            className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'audio'
                 ? 'bg-purple-600/25 border-2 border-purple-500 text-white shadow-[0_0_15px_rgba(118,33,176,0.3)]'
                 : 'bg-[#181818] border border-[#262626] text-[#646973] hover:text-[#D7E2EA]'
             }`}
           >
-            <Music className={`w-4 h-4 ${activeTab === 'audio' ? 'text-blue-400' : ''}`} />
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Audio</span>
+            <Music className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'audio' ? 'text-blue-400' : ''}`} />
+            <span className="text-[11px] sm:text-sm font-bold uppercase tracking-wider">Audio</span>
             {audioFiles.length > 0 && (
-              <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-blue-900/60 text-blue-200 font-mono">
+              <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 leading-none rounded-full bg-blue-900/60 text-blue-200 font-mono">
                 {audioFiles.length}
               </span>
             )}
@@ -1088,14 +1102,15 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           {/* Tab 5: Converter */}
           <button
             onClick={() => setActiveTab('converter')}
-            className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'converter'
                 ? 'bg-purple-600/25 border-2 border-purple-500 text-white shadow-[0_0_15px_rgba(118,33,176,0.3)]'
                 : 'bg-[#181818] border border-[#262626] text-[#646973] hover:text-[#D7E2EA]'
             }`}
           >
-            <Repeat className={`w-4 h-4 ${activeTab === 'converter' ? 'text-emerald-400' : ''}`} />
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Converter</span>
+            <Repeat className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'converter' ? 'text-emerald-400' : ''}`} />
+            <span className="text-[11px] sm:text-sm font-bold uppercase tracking-wider sm:hidden">Convert</span>
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider hidden sm:inline">Converter</span>
           </button>
         </div>
       </div>
@@ -1164,7 +1179,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
             {activeTab === 'notepad' && (
               <div className="flex-1 flex flex-col h-full overflow-hidden">
                 {/* Clean Formatting Toolbar */}
-                <div className="bg-[#141414] border-b border-[#262626] px-3 sm:px-4 py-2 flex items-center justify-between text-xs select-none gap-2 overflow-x-auto">
+                <div className="bg-[#141414] border-b border-[#262626] px-2.5 sm:px-4 py-2 flex items-center justify-between text-xs select-none gap-2 overflow-x-auto no-scrollbar">
                   <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                     <button
                       title="Bold (Ctrl+B)"
@@ -1273,7 +1288,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                 {/* Editor Area: Left-Anchored, Comfortable Padding, Click to Focus at End */}
                 <div
                   onClick={handleEditorAreaClick}
-                  className="relative flex-1 px-6 md:px-10 py-6 overflow-y-auto max-w-4xl min-w-0 w-full text-left cursor-text transition-all"
+                  className="relative flex-1 px-4 sm:px-6 md:px-10 py-4 sm:py-6 overflow-y-auto max-w-4xl min-w-0 w-full text-left cursor-text transition-all"
                 >
                   {/* Small floating Copy All icon directly inside the notepad */}
                   {!isMarkdownPreviewActive && (
@@ -1319,7 +1334,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                       onChange={(e) => handleContentChange(e.target.value)}
                       placeholder="Type anything here... Autosaves instantly. Switch to PDFs, Photos, Audio, or Converter above anytime."
                       style={{ textAlign: 'left', direction: 'ltr' }}
-                      className="w-full h-full min-h-[500px] bg-transparent border-none outline-none resize-none text-[#D7E2EA] placeholder-[#4a4f58] text-[17px] leading-[1.7] selection:bg-purple-600/40 text-left placeholder:text-left block caret-purple-400 font-normal"
+                      className="w-full h-full min-h-[55vh] bg-transparent border-none outline-none resize-none text-[#D7E2EA] placeholder-[#4a4f58] text-[16px] sm:text-[17px] leading-[1.7] selection:bg-purple-600/40 text-left placeholder:text-left block caret-purple-400 font-normal"
                     />
                   )}
                 </div>
@@ -1328,32 +1343,32 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
             {/* VIEW 2: PDFS & FILES */}
             {activeTab === 'files' && (
-              <div className="flex-1 p-6 md:p-8 overflow-y-auto max-w-4xl min-w-0 w-full flex flex-col gap-6 text-left">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xl font-bold uppercase tracking-wider text-white">
+              <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto max-w-4xl min-w-0 w-full flex flex-col gap-5 sm:gap-6 text-left">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-white">
                       PDFs & Document Storage
                     </h3>
-                    <p className="text-xs text-[#646973]">
+                    <p className="text-xs text-[#646973] mt-0.5">
                       Upload and manage PDF docs, archives, and files for code #{code}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
                     {docFiles.length > 0 && (
                       <a
                         href={getApiUrl(`/api/pages/${encodeURIComponent(code)}/zip`)}
                         download
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-900/30 border border-purple-500/30 text-purple-300 text-xs font-medium uppercase tracking-wider hover:bg-purple-800/40 transition"
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-purple-900/30 border border-purple-500/30 text-purple-300 text-xs font-medium uppercase tracking-wider hover:bg-purple-800/40 transition whitespace-nowrap"
                       >
-                        <Archive className="w-3.5 h-3.5" /> Download ZIP
+                        <Archive className="w-3.5 h-3.5 shrink-0" /> Download ZIP
                       </a>
                     )}
                     <button
                       onClick={() => generalFileInputRef.current?.click()}
-                      className="glow-btn px-5 py-2 rounded-xl text-white text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      className="flex-1 sm:flex-none glow-btn px-4 sm:px-5 py-2.5 sm:py-2 rounded-xl text-white text-xs font-medium uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
-                      <Upload className="w-3.5 h-3.5" /> Upload File
+                      <Upload className="w-3.5 h-3.5 shrink-0" /> Upload File
                     </button>
                   </div>
                 </div>
@@ -1375,11 +1390,11 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                     {docFiles.map((file) => (
                       <div
                         key={file.id}
-                        className="p-4 rounded-2xl bg-[#141414] border border-[#262626] flex items-center justify-between gap-3 hover:border-purple-500/30 transition"
+                        className="p-3 sm:p-4 rounded-2xl bg-[#141414] border border-[#262626] flex items-center justify-between gap-2 sm:gap-3 hover:border-purple-500/30 transition min-w-0"
                       >
                         <div
                           onClick={() => setSelectedFileForPreview(file)}
-                          className="flex items-center gap-3 truncate cursor-pointer flex-1"
+                          className="flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer flex-1"
                         >
                           <div className="w-10 h-10 rounded-xl bg-purple-900/30 text-purple-300 flex items-center justify-center flex-shrink-0">
                             <File className="w-5 h-5" />
@@ -1425,21 +1440,21 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
             {/* VIEW 3: PHOTOS */}
             {activeTab === 'photos' && (
-              <div className="flex-1 p-6 md:p-8 overflow-y-auto max-w-4xl min-w-0 w-full flex flex-col gap-6 text-left">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xl font-bold uppercase tracking-wider text-white">
+              <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto max-w-4xl min-w-0 w-full flex flex-col gap-5 sm:gap-6 text-left">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-white">
                       Photos & Images Gallery
                     </h3>
-                    <p className="text-xs text-[#646973]">
+                    <p className="text-xs text-[#646973] mt-0.5">
                       Shared image gallery for pad #{code}
                     </p>
                   </div>
                   <button
                     onClick={() => generalFileInputRef.current?.click()}
-                    className="glow-btn px-5 py-2 rounded-xl text-white text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                    className="w-full sm:w-auto glow-btn px-5 py-2.5 sm:py-2 rounded-xl text-white text-xs font-medium uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Upload className="w-3.5 h-3.5" /> Upload Photos
+                    <Upload className="w-3.5 h-3.5 shrink-0" /> Upload Photos
                   </button>
                 </div>
 
@@ -1512,21 +1527,21 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
             {/* VIEW 4: AUDIO */}
             {activeTab === 'audio' && (
-              <div className="flex-1 p-6 md:p-8 overflow-y-auto max-w-4xl min-w-0 w-full flex flex-col gap-6 text-left">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xl font-bold uppercase tracking-wider text-white">
+              <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto max-w-4xl min-w-0 w-full flex flex-col gap-5 sm:gap-6 text-left">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-white">
                       Audio Recordings & Tracks
                     </h3>
-                    <p className="text-xs text-[#646973]">
+                    <p className="text-xs text-[#646973] mt-0.5">
                       Play and manage MP3, WAV, M4A audio files for pad #{code}
                     </p>
                   </div>
                   <button
                     onClick={() => generalFileInputRef.current?.click()}
-                    className="glow-btn px-5 py-2 rounded-xl text-white text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                    className="w-full sm:w-auto glow-btn px-5 py-2.5 sm:py-2 rounded-xl text-white text-xs font-medium uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Upload className="w-3.5 h-3.5" /> Upload Audio
+                    <Upload className="w-3.5 h-3.5 shrink-0" /> Upload Audio
                   </button>
                 </div>
 
@@ -1548,7 +1563,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                       return (
                         <div
                           key={audio.id}
-                          className="p-4 rounded-2xl bg-[#141414] border border-[#262626] flex items-center justify-between gap-4 hover:border-blue-500/40 transition"
+                          className="p-3 sm:p-4 rounded-2xl bg-[#141414] border border-[#262626] flex items-center justify-between gap-2.5 sm:gap-4 hover:border-blue-500/40 transition min-w-0"
                         >
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <button
