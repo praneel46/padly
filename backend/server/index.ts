@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import cors from 'cors';
 import multer from 'multer';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -16,6 +17,9 @@ const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
+
+// Maximum size to keep an inline base64 backup inside DB (for resilience if disk file is lost)
+const MAX_INLINE_BACKUP_BYTES = 6 * 1024 * 1024; // 6MB
 
 // Multer storage configuration
 const storage = multer.diskStorage({
@@ -40,8 +44,8 @@ const allowedOrigins = process.env.CORS_ORIGIN
   : '*';
 
 app.use(cors({
-  origin: allowedOrigins,
-  credentials: true
+  origin: allowedOrigins === '*' ? true : allowedOrigins,
+  credentials: allowedOrigins !== '*',
 }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
@@ -51,7 +55,28 @@ app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', uptime: process.uptime(), timestamp: Date.now() });
 });
 
-// Serve uploads
+// Serve uploads from disk, with fallback to base64 stored in DB if disk file was lost
+app.get('/uploads/:filename', (req, res) => {
+  const safeName = path.basename(req.params.filename);
+  const filePath = path.join(UPLOADS_DIR, safeName);
+  if (fs.existsSync(filePath)) {
+    return res.sendFile(filePath);
+  }
+  const record = db.getFileByStoredName(safeName);
+  if (record && record.data_base64) {
+    try {
+      const buf = Buffer.from(record.data_base64, 'base64');
+      try {
+        fs.writeFileSync(filePath, buf);
+      } catch {}
+      res.setHeader('Content-Type', record.mime_type || 'application/octet-stream');
+      return res.send(buf);
+    } catch (err) {
+      console.error('Error serving fallback file:', err);
+    }
+  }
+  return res.status(404).json({ error: 'File not found on server' });
+});
 app.use('/uploads', express.static(UPLOADS_DIR));
 
 // WebSocket Rooms
@@ -60,11 +85,24 @@ interface ClientMeta {
   code: string;
   clientId: string;
   clientColor: string;
+  isAlive: boolean;
 }
 
 const rooms = new Map<string, Set<ClientMeta>>();
 
 const wss = new WebSocketServer({ server, path: '/ws' });
+
+function getUniquePresenceCount(code: string): number {
+  const room = rooms.get(code);
+  if (!room) return 0;
+  const uniqueClients = new Set<string>();
+  for (const meta of room) {
+    if (meta.ws.readyState === WebSocket.OPEN && meta.clientId) {
+      uniqueClients.add(meta.clientId);
+    }
+  }
+  return uniqueClients.size;
+}
 
 function broadcastToRoom(code: string, message: any, excludeWs?: WebSocket) {
   const room = rooms.get(code);
@@ -81,19 +119,26 @@ function broadcastToRoom(code: string, message: any, excludeWs?: WebSocket) {
   }
 }
 
-function broadcastPresence(code: string) {
+function sendToClientInRoom(code: string, targetClientId: string, message: any): boolean {
   const room = rooms.get(code);
-  if (!room) {
-    broadcastToRoom(code, { type: 'presence', count: 0, viewers: 0 });
-    return;
-  }
-  const uniqueClients = new Set<string>();
-  for (const meta of room) {
-    if (meta.ws.readyState === WebSocket.OPEN && meta.clientId) {
-      uniqueClients.add(meta.clientId);
+  if (!room) return false;
+  const payload = JSON.stringify(message);
+  let sent = false;
+  for (const client of room) {
+    if (client.clientId === targetClientId && client.ws.readyState === WebSocket.OPEN) {
+      try {
+        client.ws.send(payload);
+        sent = true;
+      } catch (err) {
+        console.error('WS direct send error:', err);
+      }
     }
   }
-  const count = uniqueClients.size;
+  return sent;
+}
+
+function broadcastPresence(code: string) {
+  const count = getUniquePresenceCount(code);
   broadcastToRoom(code, {
     type: 'presence',
     count,
@@ -101,16 +146,60 @@ function broadcastPresence(code: string) {
   });
 }
 
+// Heartbeat interval to terminate dead/stale connections so presence stays accurate
+const heartbeatInterval = setInterval(() => {
+  for (const [code, room] of rooms.entries()) {
+    let changed = false;
+    for (const meta of Array.from(room)) {
+      if (!meta.isAlive || meta.ws.readyState !== WebSocket.OPEN) {
+        room.delete(meta);
+        try { meta.ws.terminate(); } catch {}
+        changed = true;
+        continue;
+      }
+      meta.isAlive = false;
+      try { meta.ws.ping(); } catch {}
+    }
+    if (room.size === 0) {
+      rooms.delete(code);
+    } else if (changed) {
+      broadcastPresence(code);
+    }
+  }
+}, 25000);
+
+wss.on('close', () => {
+  clearInterval(heartbeatInterval);
+});
+
 const USER_COLORS = [
   '#B600A8', '#7621B0', '#BE4C00', '#00A8B6', '#10B981', '#F59E0B', '#3B82F6', '#EC4899'
 ];
 
+function hashPassword(password: string, salt = ''): string {
+  return crypto.createHash('sha256').update(`${salt}:${password}`).digest('hex');
+}
+
 wss.on('connection', (ws) => {
   let currentMeta: ClientMeta | null = null;
+
+  ws.on('pong', () => {
+    if (currentMeta) {
+      currentMeta.isAlive = true;
+    }
+  });
 
   ws.on('message', (data) => {
     try {
       const msg = JSON.parse(data.toString());
+
+      if (msg.type === 'ping') {
+        if (currentMeta) currentMeta.isAlive = true;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+        }
+        return;
+      }
 
       if (msg.type === 'join') {
         const code = normalizeCode(msg.code || 'home');
@@ -122,7 +211,11 @@ wss.on('connection', (ws) => {
           const oldRoom = rooms.get(currentMeta.code);
           if (oldRoom) {
             oldRoom.delete(currentMeta);
-            broadcastPresence(currentMeta.code);
+            if (oldRoom.size === 0) {
+              rooms.delete(currentMeta.code);
+            } else {
+              broadcastPresence(currentMeta.code);
+            }
           }
         }
 
@@ -131,14 +224,16 @@ wss.on('connection', (ws) => {
         }
         const roomSet = rooms.get(code)!;
         // Purge any stale duplicate connection from the exact same clientId
-        for (const existing of roomSet) {
+        for (const existing of Array.from(roomSet)) {
           if (existing.clientId === clientId && existing.ws !== ws) {
             try { existing.ws.close(); } catch {}
             roomSet.delete(existing);
           }
         }
-        currentMeta = { ws, code, clientId, clientColor: color };
+        currentMeta = { ws, code, clientId, clientColor: color, isAlive: true };
         roomSet.add(currentMeta);
+
+        const presenceCount = getUniquePresenceCount(code);
 
         // Send welcome
         ws.send(JSON.stringify({
@@ -146,7 +241,7 @@ wss.on('connection', (ws) => {
           code,
           clientId,
           color,
-          presence: rooms.get(code)!.size
+          presence: presenceCount
         }));
 
         // Send chat history
@@ -158,22 +253,29 @@ wss.on('connection', (ws) => {
 
         broadcastPresence(code);
       } else if (msg.type === 'chat_message') {
-        if (currentMeta) {
+        if (currentMeta && typeof msg.text === 'string' && msg.text.trim()) {
           const savedMsg = db.addChatMessage(currentMeta.code, {
             sender_id: currentMeta.clientId,
             sender_name: msg.senderName || 'Peer',
             color: currentMeta.clientColor,
-            text: msg.text
+            text: msg.text.trim()
           });
           broadcastToRoom(currentMeta.code, {
             type: 'chat_message',
             message: savedMsg
           });
         }
+      } else if (msg.type === 'user_typing') {
+        if (currentMeta) {
+          broadcastToRoom(currentMeta.code, {
+            type: 'user_typing',
+            senderId: currentMeta.clientId,
+            senderName: msg.senderName || 'Peer'
+          }, ws);
+        }
       } else if (msg.type === 'call_signal') {
         if (currentMeta) {
-          // Forward signaling to room (excluding sender)
-          broadcastToRoom(currentMeta.code, {
+          const signalPayload = {
             type: 'call_signal',
             signalType: msg.signalType,
             from: currentMeta.clientId,
@@ -182,7 +284,16 @@ wss.on('connection', (ws) => {
             callMode: msg.callMode || 'video',
             targetId: msg.targetId,
             data: msg.data
-          }, ws);
+          };
+
+          if (msg.targetId) {
+            const delivered = sendToClientInRoom(currentMeta.code, msg.targetId, signalPayload);
+            if (!delivered) {
+              broadcastToRoom(currentMeta.code, signalPayload, ws);
+            }
+          } else {
+            broadcastToRoom(currentMeta.code, signalPayload, ws);
+          }
         }
       } else if (msg.type === 'caption_message') {
         if (currentMeta) {
@@ -191,18 +302,23 @@ wss.on('connection', (ws) => {
             fromName: msg.fromName || 'Peer',
             text: msg.text,
             timestamp: Date.now()
-          });
+          }, ws);
         }
-      } else if (msg.type === 'content_change') {
+      } else if (msg.type === 'page_update' || msg.type === 'content_change') {
         if (currentMeta) {
-          broadcastToRoom(currentMeta.code, {
-            type: 'content_change',
+          const updatePayload = {
+            type: 'page_update',
+            code: currentMeta.code,
             content: msg.content,
             mode: msg.mode,
             title: msg.title,
+            encryption_salt: msg.encryption_salt,
+            is_encrypted: msg.is_encrypted,
+            clientId: currentMeta.clientId,
             senderId: currentMeta.clientId,
             updatedAt: Date.now()
-          }, ws);
+          };
+          broadcastToRoom(currentMeta.code, updatePayload, ws);
         }
       } else if (msg.type === 'cursor') {
         if (currentMeta) {
@@ -220,6 +336,14 @@ wss.on('connection', (ws) => {
             senderId: currentMeta.clientId
           }, ws);
         }
+      } else if (msg.type === 'file_deleted') {
+        if (currentMeta) {
+          broadcastToRoom(currentMeta.code, {
+            type: 'file_deleted',
+            fileId: msg.fileId,
+            senderId: currentMeta.clientId
+          }, ws);
+        }
       }
     } catch (e) {
       console.error('Malformed WS message', e);
@@ -228,13 +352,26 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (currentMeta) {
-      const room = rooms.get(currentMeta.code);
+      const leavingClientId = currentMeta.clientId;
+      const roomCode = currentMeta.code;
+      const room = rooms.get(roomCode);
       if (room) {
         room.delete(currentMeta);
         if (room.size === 0) {
-          rooms.delete(currentMeta.code);
+          rooms.delete(roomCode);
         } else {
-          broadcastPresence(currentMeta.code);
+          // Only notify meet_leave if this clientId has no remaining open sockets in this room
+          const stillHere = Array.from(room).some(
+            m => m.clientId === leavingClientId && m.ws.readyState === WebSocket.OPEN
+          );
+          if (!stillHere) {
+            broadcastToRoom(roomCode, {
+              type: 'call_signal',
+              signalType: 'meet_leave',
+              from: leavingClientId
+            });
+          }
+          broadcastPresence(roomCode);
         }
       }
     }
@@ -251,7 +388,6 @@ app.get('/api/health', (_req, res) => {
 // Generate random 4-digit nearby code
 app.get('/api/nearby-code', (_req, res) => {
   let code = '';
-  // Find a 4-digit number not taken or generate clean one
   for (let attempt = 0; attempt < 20; attempt++) {
     const num = Math.floor(1000 + Math.random() * 9000).toString();
     if (!db.getPage(num)) {
@@ -278,6 +414,22 @@ app.get('/api/pages/*/files', (req, res) => {
   res.json(files);
 });
 
+// Delete single file (nested route used by frontend)
+app.delete('/api/pages/*/files/:fileId', (req, res) => {
+  const rawCode = req.params[0] || 'home';
+  const fileId = req.params.fileId;
+  const deleted = db.deleteFile(fileId);
+  if (deleted) {
+    broadcastToRoom(normalizeCode(rawCode), {
+      type: 'file_deleted',
+      fileId
+    });
+    res.json({ success: true });
+  } else {
+    res.status(404).json({ error: 'File not found' });
+  }
+});
+
 // Get chats for page
 app.get('/api/pages/*/chats', (req, res) => {
   const rawCode = req.params[0] || 'home';
@@ -290,6 +442,51 @@ app.get('/api/pages/*/versions', (req, res) => {
   const rawCode = req.params[0] || 'home';
   const versions = db.getVersions(rawCode);
   res.json(versions);
+});
+
+// Lock page with client-side encrypted content
+app.post('/api/pages/*/lock', (req, res) => {
+  const rawCode = req.params[0] || 'home';
+  const { password, encryption_salt, content } = req.body || {};
+  if (!password || !encryption_salt) {
+    return res.status(400).json({ error: 'Password and encryption_salt are required' });
+  }
+  const saved = db.savePage(rawCode, {
+    is_encrypted: true,
+    encryption_salt,
+    password_hash: hashPassword(password, encryption_salt),
+    content: content !== undefined ? content : ''
+  });
+  broadcastToRoom(normalizeCode(rawCode), {
+    type: 'page_update',
+    code: normalizeCode(rawCode),
+    content: saved.content,
+    is_encrypted: true,
+    encryption_salt: saved.encryption_salt,
+    updatedAt: saved.updated_at
+  });
+  res.json({ success: true, page: saved });
+});
+
+// Unlock page and remove encryption
+app.post('/api/pages/*/unlock', (req, res) => {
+  const rawCode = req.params[0] || 'home';
+  const { password, content } = req.body || {};
+  const page = db.getPage(rawCode);
+  if (!page) {
+    return res.status(404).json({ error: 'Page not found' });
+  }
+  const expectedHash = hashPassword(password || '', page.encryption_salt || '');
+  if (page.password_hash && page.password_hash !== expectedHash) {
+    return res.status(401).json({ success: false, error: 'Incorrect password' });
+  }
+  const saved = db.savePage(rawCode, {
+    is_encrypted: false,
+    encryption_salt: undefined,
+    password_hash: undefined,
+    ...(content !== undefined ? { content } : {})
+  });
+  res.json({ success: true, page: saved });
 });
 
 // Download all files as ZIP
@@ -314,6 +511,11 @@ app.get('/api/pages/*/zip', (req, res) => {
     const filePath = path.join(UPLOADS_DIR, file.stored_name);
     if (fs.existsSync(filePath)) {
       archive.file(filePath, { name: file.filename });
+    } else {
+      const fullRecord = db.getFileByStoredName(file.stored_name);
+      if (fullRecord?.data_base64) {
+        archive.append(Buffer.from(fullRecord.data_base64, 'base64'), { name: file.filename });
+      }
     }
   }
 
@@ -353,8 +555,27 @@ app.get('/api/pages/*', (req, res) => {
 app.put('/api/pages/*', (req, res) => {
   const rawCode = req.params[0] || 'home';
   const payload = req.body || {};
+  const { clientId, ...pageFields } = payload;
 
-  const saved = db.savePage(rawCode, payload);
+  const saved = db.savePage(rawCode, pageFields);
+  const normCode = normalizeCode(rawCode);
+
+  // Broadcast live update to any other peers viewing this page
+  if (pageFields.content !== undefined) {
+    broadcastToRoom(normCode, {
+      type: 'page_update',
+      code: normCode,
+      content: saved.content,
+      mode: saved.mode,
+      title: saved.title,
+      is_encrypted: saved.is_encrypted,
+      encryption_salt: saved.encryption_salt,
+      clientId: clientId || '',
+      senderId: clientId || '',
+      updatedAt: saved.updated_at
+    });
+  }
+
   res.json({ success: true, page: saved });
 });
 
@@ -376,14 +597,26 @@ app.post('/api/pages/*/files', upload.array('files', 10), (req, res) => {
 
   const addedRecords = [];
   for (const file of uploadedFiles) {
+    let dataBase64: string | undefined;
+    try {
+      if (file.size <= MAX_INLINE_BACKUP_BYTES && fs.existsSync(file.path)) {
+        dataBase64 = fs.readFileSync(file.path).toString('base64');
+      }
+    } catch (err) {
+      console.warn('Could not create inline backup for file:', file.originalname, err);
+    }
+
     const record = db.addFile(rawCode, {
       filename: file.originalname,
       stored_name: file.filename,
-      mime_type: file.mimetype,
+      mime_type: file.mimetype || 'application/octet-stream',
       size: file.size,
-      url: `/uploads/${file.filename}`
+      url: `/uploads/${file.filename}`,
+      data_base64: dataBase64
     });
-    addedRecords.push(record);
+
+    const { data_base64: _omit, ...publicRecord } = record;
+    addedRecords.push(publicRecord);
   }
 
   // Broadcast to peers
@@ -395,11 +628,18 @@ app.post('/api/pages/*/files', upload.array('files', 10), (req, res) => {
   res.json({ success: true, files: addedRecords });
 });
 
-// Delete single file
+// Delete single file (legacy flat route)
 app.delete('/api/files/:id', (req, res) => {
   const fileId = req.params.id;
+  const pageCode = db.getFileCode(fileId);
   const deleted = db.deleteFile(fileId);
   if (deleted) {
+    if (pageCode) {
+      broadcastToRoom(normalizeCode(pageCode), {
+        type: 'file_deleted',
+        fileId
+      });
+    }
     res.json({ success: true });
   } else {
     res.status(404).json({ error: 'File not found' });
@@ -415,13 +655,16 @@ app.post('/api/pages/*/restore', (req, res) => {
   const restored = db.restoreVersion(rawCode, versionId);
   if (!restored) return res.status(404).json({ error: 'Version not found' });
 
+  const normCode = normalizeCode(rawCode);
   // Broadcast restoration to all clients in the room
-  broadcastToRoom(normalizeCode(rawCode), {
-    type: 'content_change',
+  broadcastToRoom(normCode, {
+    type: 'page_update',
+    code: normCode,
     content: restored.content,
     mode: restored.mode,
     title: restored.title,
-    restored: true
+    restored: true,
+    updatedAt: restored.updated_at
   });
 
   res.json({ success: true, page: restored });

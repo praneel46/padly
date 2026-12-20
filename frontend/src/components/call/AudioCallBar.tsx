@@ -1,5 +1,5 @@
 import React from 'react';
-import { PhoneOff, Mic, MicOff, Video, Shield, Loader2 } from 'lucide-react';
+import { PhoneOff, Mic, MicOff, Video, Loader2 } from 'lucide-react';
 import { useCall } from '../../context/CallContext';
 
 export const AudioCallBar: React.FC = () => {
@@ -8,6 +8,7 @@ export const AudioCallBar: React.FC = () => {
     callMode,
     callDuration,
     isMicMuted,
+    isLocalSpeaking,
     toggleMic,
     startCall,
     endCall,
@@ -26,7 +27,7 @@ export const AudioCallBar: React.FC = () => {
   };
 
   return (
-    <div className="bg-[#12101b] border-b border-purple-900/40 px-4 py-2 flex items-center justify-between text-xs text-[#D7E2EA] shadow-md transition-all animate-in slide-in-from-top-1 z-30">
+    <div className="bg-[#12101b] border-b border-purple-900/40 px-4 py-2 flex items-center justify-between text-xs text-[#D7E2EA] shadow-md transition-all z-30">
       {/* Left: Status & Duration */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
@@ -35,6 +36,16 @@ export const AudioCallBar: React.FC = () => {
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>Reconnecting...</span>
             </span>
+          ) : callState === 'calling' ? (
+            <div className="flex items-center gap-2">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-purple-500"></span>
+              </span>
+              <span className="font-semibold text-purple-300 uppercase tracking-wider text-[11px]">
+                Calling...
+              </span>
+            </div>
           ) : (
             <div className="flex items-center gap-2">
               <span className="relative flex h-2.5 w-2.5">
@@ -51,19 +62,17 @@ export const AudioCallBar: React.FC = () => {
           </span>
         </div>
 
-        {/* Participant Avatars with Speaking Indicator */}
+        {/* Participant Avatars with Speaking Indicator (Self + Remote Peers) */}
         <div className="hidden sm:flex items-center -space-x-1.5 pl-2">
-          {/* Self */}
           <div
             className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white uppercase border-2 transition-all ${
-              !isMicMuted ? 'border-purple-400 ring-2 ring-purple-500/50' : 'border-purple-900/60'
+              isLocalSpeaking ? 'border-emerald-400 ring-2 ring-emerald-500/50' : 'border-purple-900/60'
             } bg-gradient-to-tr from-purple-700 to-indigo-600`}
             title={`You (${userName})`}
           >
             {userName.charAt(0)}
           </div>
 
-          {/* Peers */}
           {participants.map(p => (
             <div
               key={p.id}
@@ -81,7 +90,6 @@ export const AudioCallBar: React.FC = () => {
 
       {/* Right: Audio Call Controls */}
       <div className="flex items-center gap-2">
-        {/* Mic Toggle */}
         <button
           onClick={toggleMic}
           className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-medium transition cursor-pointer text-xs ${
@@ -95,7 +103,6 @@ export const AudioCallBar: React.FC = () => {
           <span>{isMicMuted ? 'Muted' : 'Mute'}</span>
         </button>
 
-        {/* Upgrade to Video */}
         <button
           onClick={() => startCall('video')}
           className="px-3 py-1.5 rounded-lg bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/30 flex items-center gap-1.5 transition cursor-pointer text-xs"
@@ -105,9 +112,8 @@ export const AudioCallBar: React.FC = () => {
           <span className="hidden sm:inline">Switch to Video</span>
         </button>
 
-        {/* End Call */}
         <button
-          onClick={endCall}
+          onClick={() => endCall(true)}
           className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium flex items-center gap-1.5 transition cursor-pointer text-xs shadow-md shadow-rose-900/30"
           title="End Call"
         >
@@ -115,22 +121,6 @@ export const AudioCallBar: React.FC = () => {
           <span>End</span>
         </button>
       </div>
-
-      {/* Remote Audio Playback Elements for each participant */}
-      {participants.map(p => p.stream ? (
-        <audio
-          key={`audio-player-${p.id}`}
-          ref={el => {
-            if (el && p.stream && el.srcObject !== p.stream) {
-              el.srcObject = p.stream;
-              el.play().catch(() => {});
-            }
-          }}
-          autoPlay
-          playsInline
-          className="hidden"
-        />
-      ) : null)}
     </div>
   );
 };

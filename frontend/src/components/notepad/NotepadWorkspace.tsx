@@ -40,8 +40,34 @@ export interface NotepadWorkspaceProps {
 }
 
 export const NotepadWorkspace: React.FC<NotepadWorkspaceProps> = (props) => {
-  const { code, onNavigateHome, onNavigateCode } = props;
-  const clientIdRef = useRef<string>(`client_${Math.random().toString(36).substring(2, 9)}`);
+  const { code } = props;
+  const clientIdRef = useRef<string>(
+    (() => {
+      try {
+        const stored = sessionStorage.getItem('padly_client_id');
+        if (stored) return stored;
+        const created = `client_${Math.random().toString(36).substring(2, 9)}`;
+        sessionStorage.setItem('padly_client_id', created);
+        return created;
+      } catch {
+        return `client_${Math.random().toString(36).substring(2, 9)}`;
+      }
+    })()
+  );
+  const userNameRef = useRef<string>(
+    (() => {
+      try {
+        const stored = localStorage.getItem('padly_display_name');
+        if (stored) return stored;
+        const suffix = clientIdRef.current.slice(-4).toUpperCase();
+        const generated = `Guest-${suffix}`;
+        localStorage.setItem('padly_display_name', generated);
+        return generated;
+      } catch {
+        return `Guest-${clientIdRef.current.slice(-4).toUpperCase()}`;
+      }
+    })()
+  );
   const wsRef = useRef<WebSocket | null>(null);
   const [wsInstance, setWsInstance] = useState<WebSocket | null>(null);
 
@@ -50,23 +76,72 @@ export const NotepadWorkspace: React.FC<NotepadWorkspaceProps> = (props) => {
     startBackendPinger(4);
   }, []);
 
-  // WebSocket Realtime Sync connection
+  // WebSocket Realtime Sync connection with automatic reconnect & heartbeat ping
   useEffect(() => {
-    const wsUrl = getWsUrl();
-    const socket = new WebSocket(wsUrl);
-    wsRef.current = socket;
-    setWsInstance(socket);
+    let isCancelled = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+    let reconnectAttempts = 0;
 
-    socket.onopen = () => {
-      socket.send(JSON.stringify({
-        type: 'join',
-        code,
-        clientId: clientIdRef.current,
-      }));
+    const connect = () => {
+      if (isCancelled) return;
+      const wsUrl = getWsUrl();
+      let socket: WebSocket;
+      try {
+        socket = new WebSocket(wsUrl);
+      } catch (err) {
+        console.error('WebSocket creation error:', err);
+        reconnectTimer = setTimeout(connect, 2000);
+        return;
+      }
+
+      wsRef.current = socket;
+      setWsInstance(socket);
+
+      socket.onopen = () => {
+        if (isCancelled) {
+          socket.close();
+          return;
+        }
+        reconnectAttempts = 0;
+        socket.send(JSON.stringify({
+          type: 'join',
+          code,
+          clientId: clientIdRef.current,
+        }));
+
+        // Client keep-alive ping every 20s so proxies/Render never drop idle WS
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 20000);
+      };
+
+      socket.onclose = () => {
+        if (pingTimer) clearInterval(pingTimer);
+        if (!isCancelled) {
+          reconnectAttempts++;
+          const delay = Math.min(8000, 1000 * Math.pow(1.4, reconnectAttempts));
+          reconnectTimer = setTimeout(connect, delay);
+        }
+      };
+
+      socket.onerror = () => {
+        // onclose handles reconnect
+      };
     };
 
+    connect();
+
     return () => {
-      socket.close();
+      isCancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (pingTimer) clearInterval(pingTimer);
+      if (wsRef.current) {
+        try { wsRef.current.close(); } catch {}
+      }
     };
   }, [code]);
 
@@ -74,11 +149,12 @@ export const NotepadWorkspace: React.FC<NotepadWorkspaceProps> = (props) => {
     <CallProvider
       code={code}
       clientId={clientIdRef.current}
-      userName="You"
+      userName={userNameRef.current}
       ws={wsInstance}
     >
       <NotepadWorkspaceInner
         {...props}
+        ws={wsInstance}
         wsRef={wsRef}
         clientIdRef={clientIdRef}
       />
@@ -87,6 +163,7 @@ export const NotepadWorkspace: React.FC<NotepadWorkspaceProps> = (props) => {
 };
 
 interface InnerProps extends NotepadWorkspaceProps {
+  ws: WebSocket | null;
   wsRef: React.MutableRefObject<WebSocket | null>;
   clientIdRef: React.MutableRefObject<string>;
 }
@@ -95,6 +172,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
   code,
   onNavigateHome,
   onNavigateCode,
+  ws,
   wsRef,
   clientIdRef,
 }) => {
@@ -138,17 +216,29 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
   const [selectedFileForPreview, setSelectedFileForPreview] = useState<PadFile | null>(null);
   const [activeAudioPlaying, setActiveAudioPlaying] = useState<string | null>(null);
   const [audioProgress, setAudioProgress] = useState<{ [id: string]: number }>({});
+  const [copiedAll, setCopiedAll] = useState<boolean>(false);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
 
   // Audio refs
   const audioElementsRef = useRef<{ [id: string]: HTMLAudioElement }>({});
 
-  // Editor and Save refs
+  // Editor and Save refs (always hold latest values to prevent stale closures!)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveBroadcastRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawEncryptedContentRef = useRef<string>('');
   const passwordRef = useRef<string>('');
   const generalFileInputRef = useRef<HTMLInputElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<string>(content);
+  const titleRef = useRef<string>(title);
+  const isEncryptedRef = useRef<boolean>(isEncrypted);
+  const encryptionSaltRef = useRef<string | null>(encryptionSalt);
+
+  useEffect(() => { contentRef.current = content; }, [content]);
+  useEffect(() => { titleRef.current = title; }, [title]);
+  useEffect(() => { isEncryptedRef.current = isEncrypted; }, [isEncrypted]);
+  useEffect(() => { encryptionSaltRef.current = encryptionSalt; }, [encryptionSalt]);
 
   // Close "more" dropdown on outside click
   useEffect(() => {
@@ -237,32 +327,58 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
     }
   }, [needsUnlock, activeTab]);
 
-  // WebSocket message receiver
+  // WebSocket message receiver (uses reactive `ws` prop so reconnects ALWAYS re-attach!)
   useEffect(() => {
-    const socket = wsRef.current;
-    if (!socket) return;
+    if (!ws) return;
+
+    const applyRemoteContent = (newText: string) => {
+      const el = textareaRef.current;
+      const prevStart = el ? el.selectionStart : null;
+      const prevEnd = el ? el.selectionEnd : null;
+      const wasFocused = el && document.activeElement === el;
+
+      contentRef.current = newText;
+      setContent(newText);
+
+      if (wasFocused && el && prevStart !== null && prevEnd !== null) {
+        requestAnimationFrame(() => {
+          const clampedStart = Math.min(prevStart, newText.length);
+          const clampedEnd = Math.min(prevEnd, newText.length);
+          el.setSelectionRange(clampedStart, clampedEnd);
+        });
+      }
+    };
 
     const handleMessage = (event: MessageEvent) => {
       try {
         const msg = JSON.parse(event.data);
 
-        if (msg.type === 'page_update') {
-          if (msg.clientId !== clientIdRef.current) {
-            if (isEncrypted) {
-              if (passwordRef.current) {
-                decryptText(msg.content, passwordRef.current, msg.encryption_salt || encryptionSalt || '')
-                  .then(dec => setContent(dec))
-                  .catch(() => {});
-              }
-            } else {
-              setContent(msg.content);
+        if (msg.type === 'page_update' || msg.type === 'content_change') {
+          const sender = msg.clientId || msg.senderId;
+          if (sender && sender === clientIdRef.current) return;
+          if (typeof msg.content !== 'string') return;
+
+          if (isEncryptedRef.current || msg.is_encrypted) {
+            if (passwordRef.current) {
+              decryptText(msg.content, passwordRef.current, msg.encryption_salt || encryptionSaltRef.current || '')
+                .then(dec => applyRemoteContent(dec))
+                .catch(() => {});
             }
+          } else {
+            applyRemoteContent(msg.content);
+          }
+          setSaveStatus('saved');
+        } else if (msg.type === 'joined') {
+          if (typeof msg.presence === 'number') {
+            setPresenceCount(Math.max(1, msg.presence));
           }
         } else if (msg.type === 'presence') {
-          setPresenceCount(msg.count || 1);
+          setPresenceCount(Math.max(1, msg.count || 1));
         } else if (msg.type === 'file_uploaded') {
           loadFiles();
-          showToast('info', 'A new file was uploaded to this pad');
+          if (msg.senderId !== clientIdRef.current) {
+            showToast('info', 'A new file was uploaded to this pad');
+          }
         } else if (msg.type === 'file_deleted') {
           loadFiles();
         }
@@ -271,59 +387,130 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
       }
     };
 
-    socket.addEventListener('message', handleMessage);
+    ws.addEventListener('message', handleMessage);
     return () => {
-      socket.removeEventListener('message', handleMessage);
+      ws.removeEventListener('message', handleMessage);
     };
-  }, [wsRef.current, isEncrypted, encryptionSalt, loadFiles]);
+  }, [ws, clientIdRef, loadFiles]);
 
-  // Save Content
-  const saveImmediately = useCallback(async () => {
+  // Helper to broadcast live content over WebSocket instantly
+  const broadcastLiveContent = useCallback(async (textToSend: string) => {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+
+    let payloadContent = textToSend;
+    if (isEncryptedRef.current && passwordRef.current && encryptionSaltRef.current) {
+      try {
+        payloadContent = await encryptText(textToSend, passwordRef.current, encryptionSaltRef.current);
+      } catch {
+        return;
+      }
+    }
+
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({
+        type: 'page_update',
+        code,
+        content: payloadContent,
+        clientId: clientIdRef.current,
+        encryption_salt: encryptionSaltRef.current,
+        is_encrypted: isEncryptedRef.current,
+      }));
+    }
+  }, [code, clientIdRef, wsRef]);
+
+  // Save Content (reads from refs so debounced saves & Ctrl+S ALWAYS save latest text!)
+  const saveImmediately = useCallback(async (overrideContent?: string): Promise<boolean> => {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     setSaveStatus('saving');
 
+    const latestContent = overrideContent !== undefined ? overrideContent : contentRef.current;
+    const latestTitle = titleRef.current;
+    const latestEncrypted = isEncryptedRef.current;
+    const latestSalt = encryptionSaltRef.current;
+
     try {
-      let payloadContent = content;
-      if (isEncrypted && passwordRef.current && encryptionSalt) {
-        payloadContent = await encryptText(content, passwordRef.current, encryptionSalt);
+      let payloadContent = latestContent;
+      if (latestEncrypted && passwordRef.current && latestSalt) {
+        payloadContent = await encryptText(latestContent, passwordRef.current, latestSalt);
       }
 
-      await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}`), {
+      const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           content: payloadContent,
-          title,
+          title: latestTitle,
           clientId: clientIdRef.current,
         }),
       });
 
+      if (!res.ok) {
+        throw new Error(`Save failed with HTTP ${res.status}`);
+      }
+
+      // Also push immediately over WS for instant sync
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({
           type: 'page_update',
           code,
           content: payloadContent,
           clientId: clientIdRef.current,
-          encryption_salt: encryptionSalt,
+          encryption_salt: latestSalt,
+          is_encrypted: latestEncrypted,
         }));
       }
 
       setSaveStatus('saved');
+      return true;
     } catch (e) {
       console.error('Failed to save page:', e);
       setSaveStatus('offline');
+      return false;
     }
-  }, [code, content, title, isEncrypted, encryptionSalt]);
+  }, [code, clientIdRef, wsRef]);
 
   const handleContentChange = (newVal: string) => {
+    contentRef.current = newVal;
     setContent(newVal);
     setSaveStatus('saving');
 
+    // 1. Live realtime broadcast to peers (~60ms debounce)
+    if (liveBroadcastRef.current) clearTimeout(liveBroadcastRef.current);
+    liveBroadcastRef.current = setTimeout(() => {
+      broadcastLiveContent(newVal);
+    }, 60);
+
+    // 2. Persistent save to backend DB (~400ms debounce)
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(async () => {
-      await saveImmediately();
+      await saveImmediately(newVal);
     }, 400);
   };
+
+  // Copy All helper with fallback
+  const handleCopyAll = useCallback(async () => {
+    const text = contentRef.current;
+    if (!text) {
+      showToast('info', 'Notepad is empty — nothing to copy');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+    }
+    setCopiedAll(true);
+    showToast('success', 'Copied successfully!');
+    setTimeout(() => setCopiedAll(false), 1800);
+  }, []);
 
   // Click-to-focus on entire editor area, setting caret at end
   const handleEditorAreaClick = (e: React.MouseEvent) => {
@@ -401,8 +588,13 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
       if (isShortcutMatch(e, saveSc)) {
         e.preventDefault();
-        saveImmediately();
-        showToast('success', 'Pad saved manually');
+        saveImmediately().then((ok) => {
+          if (ok) {
+            showToast('success', 'Saved successfully!');
+          } else {
+            showToast('error', 'Save failed — check your connection');
+          }
+        });
       } else if (isShortcutMatch(e, boldSc)) {
         if (activeTab === 'notepad' && textareaRef.current && document.activeElement === textareaRef.current) {
           e.preventDefault();
@@ -476,7 +668,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
     const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/unlock`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, content: contentRef.current }),
     });
 
     const data = await res.json();
@@ -500,28 +692,42 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
     try {
       showToast('info', `Uploading ${uploadedFiles.length} file(s)...`);
-      await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files`), {
+      const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files`), {
         method: 'POST',
         body: formData,
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${res.status}`);
+      }
       await loadFiles();
-      showToast('success', 'Files uploaded successfully');
-    } catch (e) {
+      showToast('success', 'Files uploaded successfully!');
+    } catch (e: any) {
       console.error('File upload failed:', e);
-      showToast('error', 'File upload failed');
+      showToast('error', `Upload failed: ${e?.message || 'Server error'}`);
     }
   };
 
   // Delete File
   const handleDeleteFile = async (fileId: string) => {
     try {
-      await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files/${fileId}`), {
+      const res = await fetch(getApiUrl(`/api/pages/${encodeURIComponent(code)}/files/${fileId}`), {
         method: 'DELETE',
       });
+      if (!res.ok) {
+        // Fallback to flat route if running against older server
+        const fallbackRes = await fetch(getApiUrl(`/api/files/${fileId}`), {
+          method: 'DELETE',
+        });
+        if (!fallbackRes.ok) {
+          throw new Error('Delete request failed');
+        }
+      }
       setFiles(prev => prev.filter(f => f.id !== fileId));
-      showToast('info', 'File removed');
+      showToast('success', 'File deleted successfully!');
     } catch (e) {
       console.error('Failed to delete file:', e);
+      showToast('error', 'Could not delete file');
     }
   };
 
@@ -569,8 +775,8 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           {/* CODE CHIP WITH COPY ACTION */}
           <div
             onClick={() => {
-              navigator.clipboard.writeText(window.location.href);
-              showToast('success', 'Pad link copied to clipboard');
+              navigator.clipboard.writeText(window.location.href).catch(() => {});
+              showToast('success', 'Copied successfully!');
             }}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-950/40 border border-purple-500/30 text-purple-300 font-mono text-xs font-semibold cursor-pointer hover:bg-purple-900/50 transition"
             title="Click to copy pad share URL"
@@ -620,7 +826,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           {/* CHAT TOGGLE */}
           <button
             onClick={() => setShowChatPanel(!showChatPanel)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium uppercase tracking-wider transition cursor-pointer ${
+            className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium uppercase tracking-wider transition cursor-pointer ${
               showChatPanel
                 ? 'bg-purple-600 text-white shadow-sm'
                 : 'bg-white/5 border border-[#262626] text-[#D7E2EA] hover:bg-white/10'
@@ -629,6 +835,11 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Chat</span>
+            {!showChatPanel && unreadChatCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg animate-bounce">
+                {unreadChatCount > 9 ? '9+' : unreadChatCount}
+              </span>
+            )}
           </button>
 
           {/* MEET QUICK START */}
@@ -988,6 +1199,19 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                     </span>
 
                     <button
+                      onClick={handleCopyAll}
+                      className={`flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-medium uppercase tracking-wider transition cursor-pointer shrink-0 border ${
+                        copiedAll
+                          ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                          : 'bg-white/5 border-[#262626] text-[#D7E2EA] hover:bg-white/10 hover:text-white'
+                      }`}
+                      title="Copy all notepad text"
+                    >
+                      {copiedAll ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-purple-400" />}
+                      <span className="hidden sm:inline">{copiedAll ? 'Copied' : 'Copy All'}</span>
+                    </button>
+
+                    <button
                       onClick={() => setIsMarkdownPreviewActive(!isMarkdownPreviewActive)}
                       className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium uppercase tracking-wider transition cursor-pointer shrink-0 ${
                         isMarkdownPreviewActive
@@ -1005,8 +1229,28 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                 {/* Editor Area: Left-Anchored, Comfortable Padding, Click to Focus at End */}
                 <div
                   onClick={handleEditorAreaClick}
-                  className="flex-1 px-6 md:px-10 py-6 overflow-y-auto max-w-4xl min-w-0 w-full text-left cursor-text transition-all"
+                  className="relative flex-1 px-6 md:px-10 py-6 overflow-y-auto max-w-4xl min-w-0 w-full text-left cursor-text transition-all"
                 >
+                  {/* Small floating Copy All icon directly inside the notepad */}
+                  {!isMarkdownPreviewActive && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCopyAll();
+                      }}
+                      title="Copy all text"
+                      aria-label="Copy all notepad text"
+                      className={`sticky top-0 float-right ml-2 mb-2 z-10 p-1.5 rounded-lg border backdrop-blur-md transition cursor-pointer ${
+                        copiedAll
+                          ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-300'
+                          : 'bg-[#181818]/80 border-[#2e2e2e] text-white/50 hover:text-white hover:border-purple-500/50 hover:bg-purple-900/30'
+                      }`}
+                    >
+                      {copiedAll ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+
                   {isMarkdownPreviewActive ? (
                     <div className="p-6 bg-[#141414] rounded-2xl border border-[#262626] text-left">
                       <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#262626]">
@@ -1067,13 +1311,6 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                     >
                       <Upload className="w-3.5 h-3.5" /> Upload File
                     </button>
-                    <input
-                      ref={generalFileInputRef}
-                      type="file"
-                      multiple
-                      onChange={(e) => e.target.files && handleUploadFiles(e.target.files)}
-                      className="hidden"
-                    />
                   </div>
                 </div>
 
@@ -1111,7 +1348,9 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
                         <div className="flex items-center gap-1">
                           <a
-                            href={file.url}
+                            href={getApiUrl(file.url)}
+                            target="_blank"
+                            rel="noreferrer"
                             download={file.filename}
                             className="p-2 text-[#646973] hover:text-white rounded-lg hover:bg-white/10"
                             title="Download"
@@ -1173,7 +1412,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                         onClick={() => setSelectedFileForPreview(photo)}
                       >
                         <img
-                          src={photo.url}
+                          src={getApiUrl(photo.url)}
                           alt={photo.filename}
                           className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         />
@@ -1181,7 +1420,9 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                           <p className="text-xs text-white truncate font-medium">{photo.filename}</p>
                           <div className="flex items-center gap-2 mt-1">
                             <a
-                              href={photo.url}
+                              href={getApiUrl(photo.url)}
+                              target="_blank"
+                              rel="noreferrer"
                               download={photo.filename}
                               onClick={(e) => e.stopPropagation()}
                               className="p-1 rounded bg-black/60 text-white/80 hover:text-white"
@@ -1273,7 +1514,7 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
                                     el.onended = () => setActiveAudioPlaying(null);
                                   }
                                 }}
-                                src={audio.url}
+                                src={getApiUrl(audio.url)}
                                 preload="metadata"
                                 className="hidden"
                               />
@@ -1282,7 +1523,9 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
 
                           <div className="flex items-center gap-2">
                             <a
-                              href={audio.url}
+                              href={getApiUrl(audio.url)}
+                              target="_blank"
+                              rel="noreferrer"
                               download={audio.filename}
                               className="p-2 text-[#646973] hover:text-white rounded-lg hover:bg-white/10"
                             >
@@ -1321,16 +1564,31 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
             )}
           </div>
 
+          {/* Shared Hidden File Input (Accessible from Files, Photos, and Audio tabs!) */}
+          <input
+            ref={generalFileInputRef}
+            type="file"
+            multiple
+            onChange={(e) => {
+              if (e.target.files) {
+                handleUploadFiles(e.target.files);
+                e.target.value = '';
+              }
+            }}
+            className="hidden"
+          />
+
           {/* Right Side Synchronized Chat Panel */}
           <PeerChatAndCall
             code={code}
             clientId={clientIdRef.current}
-            ws={wsRef.current}
+            ws={ws}
             presenceCount={presenceCount}
             isOpen={showChatPanel}
             onToggleOpen={() => setShowChatPanel(!showChatPanel)}
             onOpenMeet={() => startCall('video')}
             onFileUpload={handleUploadFiles}
+            onUnreadCountChange={setUnreadChatCount}
           />
         </div>
       )}
@@ -1458,9 +1716,13 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
           <div className="bg-[#141414] border border-[#262626] rounded-3xl p-5 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-[#262626] mb-3">
-              <h4 className="text-sm font-semibold text-white truncate">
-                {selectedFileForPreview.filename}
-              </h4>
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-semibold text-white truncate">
+                  {selectedFileForPreview.filename}
+                </h4>
+              </div>
+            </div>
               <button
                 onClick={() => setSelectedFileForPreview(null)}
                 className="text-[#646973] hover:text-white p-1 cursor-pointer"
@@ -1472,13 +1734,13 @@ const NotepadWorkspaceInner: React.FC<InnerProps> = ({
             <div className="flex-1 overflow-auto flex items-center justify-center p-2 bg-[#0C0C0C] rounded-2xl min-h-[260px]">
               {selectedFileForPreview.mime_type.startsWith('image/') ? (
                 <img
-                  src={selectedFileForPreview.url}
+                  src={getApiUrl(selectedFileForPreview.url)}
                   alt={selectedFileForPreview.filename}
                   className="max-h-[50vh] max-w-full object-contain rounded-xl"
                 />
               ) : selectedFileForPreview.mime_type.includes('pdf') ? (
                 <iframe
-                  src={selectedFileForPreview.url}
+                  src={getApiUrl(selectedFileForPreview.url)}
                   title="PDF Preview"
                   className="w-full h-[50vh] rounded-xl border border-[#262626]"
                 />

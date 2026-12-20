@@ -203,7 +203,7 @@ export const FullScreenCallModal: React.FC = () => {
 
         {/* End Call */}
         <button
-          onClick={endCall}
+          onClick={() => endCall(true)}
           className="px-6 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-medium flex items-center gap-2 transition cursor-pointer shadow-lg shadow-rose-900/40"
           title="End Call"
         >
@@ -224,7 +224,7 @@ const ParticipantVideoTile: React.FC<{ participant: any }> = ({ participant }) =
     }
   }, [participant.stream]);
 
-  const hasVideo = !!participant.stream && !participant.isVideoOff;
+  const hasVideo = !!participant.stream && !participant.isVideoOff && participant.stream.getVideoTracks().some((t: MediaStreamTrack) => t.readyState === 'live');
 
   return (
     <div className="relative w-full h-full min-h-[260px] max-h-[500px] bg-[#141220] rounded-3xl overflow-hidden border border-purple-500/20 shadow-xl flex items-center justify-center">
@@ -233,6 +233,7 @@ const ParticipantVideoTile: React.FC<{ participant: any }> = ({ participant }) =
           ref={videoRef}
           autoPlay
           playsInline
+          muted
           className="w-full h-full object-cover"
         />
       ) : (

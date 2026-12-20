@@ -37,6 +37,7 @@ export interface FileRecord {
   size: number;
   url: string;
   created_at: number;
+  data_base64?: string;
 }
 
 export interface ChatMessage {
@@ -275,7 +276,26 @@ export const db = {
 
   getFiles(rawCode: string): FileRecord[] {
     const code = normalizeCode(rawCode);
-    return dbData.files[code] || [];
+    const list = dbData.files[code] || [];
+    // Never send heavy base64 blobs in list responses
+    return list.map(({ data_base64: _omit, ...rest }) => rest);
+  },
+
+  getFileByStoredName(storedName: string): FileRecord | null {
+    for (const code of Object.keys(dbData.files)) {
+      const found = dbData.files[code].find(f => f.stored_name === storedName);
+      if (found) return found;
+    }
+    return null;
+  },
+
+  getFileCode(fileId: string): string | null {
+    for (const code of Object.keys(dbData.files)) {
+      if (dbData.files[code].some(f => f.id === fileId)) {
+        return code;
+      }
+    }
+    return null;
   },
 
   deleteFile(fileId: string): boolean {

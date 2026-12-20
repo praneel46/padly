@@ -5,7 +5,10 @@ export const getIceServers = (): RTCConfiguration => {
   const customIceServers = (import.meta as any).env?.VITE_ICE_SERVERS;
   if (customIceServers) {
     try {
-      return { iceServers: JSON.parse(customIceServers) };
+      return {
+        iceServers: JSON.parse(customIceServers),
+        iceCandidatePoolSize: 10,
+      };
     } catch (e) {
       console.warn('Invalid VITE_ICE_SERVERS JSON configuration, falling back to default:', e);
     }
@@ -23,12 +26,16 @@ export const getIceServers = (): RTCConfiguration => {
     { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun3.l.google.com:19302' },
     { urls: 'stun:stun4.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ];
 
-  // Append TURN server if provided (enables mobile data to Wi-Fi traversal)
+  // Append TURN server if provided (enables mobile data <-> Wi-Fi symmetric NAT traversal)
   if (turnUrl) {
+    const urls = turnUrl.includes(',')
+      ? turnUrl.split(',').map((u: string) => u.trim()).filter(Boolean)
+      : turnUrl;
     iceServers.push({
-      urls: turnUrl,
+      urls,
       username: turnUsername || undefined,
       credential: turnCredential || undefined,
     });

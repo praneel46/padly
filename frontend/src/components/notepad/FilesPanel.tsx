@@ -4,6 +4,7 @@ import {
   Download, Trash2, Eye, Archive, CheckCircle2, AlertCircle, X, Search
 } from 'lucide-react';
 import { AudioTrack } from './MusicPlayer';
+import { getApiUrl } from '../../lib/api';
 
 export interface PadFile {
   id: string;
@@ -219,7 +220,7 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({
                       onPlayAudio({
                         id: file.id,
                         name: file.filename,
-                        url: file.url,
+                        url: getApiUrl(file.url),
                         size: file.size
                       })
                     }
@@ -239,7 +240,7 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({
                 </button>
 
                 <a
-                  href={file.url}
+                  href={getApiUrl(file.url)}
                   download={file.filename}
                   className="p-1.5 text-[#646973] hover:text-[#D7E2EA] rounded hover:bg-white/10"
                   title="Download file"
@@ -288,19 +289,19 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({
             <div className="flex-1 overflow-auto flex items-center justify-center p-2 bg-[#0C0C0C] rounded-2xl min-h-[260px]">
               {selectedFileForPreview.mime_type.startsWith('image/') ? (
                 <img
-                  src={selectedFileForPreview.url}
+                  src={getApiUrl(selectedFileForPreview.url)}
                   alt={selectedFileForPreview.filename}
                   className="max-h-[50vh] max-w-full object-contain rounded-xl"
                 />
               ) : selectedFileForPreview.mime_type.startsWith('video/') ? (
                 <video
-                  src={selectedFileForPreview.url}
+                  src={getApiUrl(selectedFileForPreview.url)}
                   controls
                   className="max-h-[50vh] max-w-full rounded-xl"
                 />
               ) : selectedFileForPreview.mime_type.includes('pdf') ? (
                 <iframe
-                  src={selectedFileForPreview.url}
+                  src={getApiUrl(selectedFileForPreview.url)}
                   title="PDF Preview"
                   className="w-full h-[50vh] rounded-xl border border-[#262626]"
                 />
@@ -311,7 +312,7 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({
                     Preview not directly embeddable for this format.
                   </p>
                   <a
-                    href={selectedFileForPreview.url}
+                    href={getApiUrl(selectedFileForPreview.url)}
                     download={selectedFileForPreview.filename}
                     className="glow-btn px-5 py-2 rounded-full text-xs text-white uppercase tracking-wider"
                   >

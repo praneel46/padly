@@ -64,3 +64,58 @@ html, body, #root {
 .font-mono-code {
   font-family: 'JetBrains Mono', monospace;
 }
+
+/* Bottom-left Toast Notification Animations */
+@keyframes toastSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, 16px, 0) scale(0.94);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(4px, -2px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes toastIconPop {
+  0% {
+    transform: scale(0.4) rotate(-15deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.18) rotate(4deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes toastProgress {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.toast-enter {
+  animation: toastSlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.toast-icon-pop {
+  animation: toastIconPop 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.toast-progress-bar {
+  transform-origin: left center;
+  animation-name: toastProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
